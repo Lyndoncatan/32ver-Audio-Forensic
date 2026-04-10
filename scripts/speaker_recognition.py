@@ -115,7 +115,7 @@ def run_speaker_recognition(audio_path, output_dir, job_id):
             
             diarization_pipeline = DiarizationPipeline.from_pretrained(
                 "pyannote/speaker-diarization-3.1",
-                use_auth_token=HF_TOKEN
+                token=HF_TOKEN
             )
             diarization_pipeline.to(torch.device("cpu"))
             

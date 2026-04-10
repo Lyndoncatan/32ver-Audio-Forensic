@@ -10,11 +10,12 @@ import {
   Target, Play, Pause, Layers, Activity,
   FileText, ChevronRight, Scissors, Loader2, Trash2,
   Download, Mic2, Wind, Database, Bird, Car, Footprints, AudioWaveform,
-  Waves, Volume2, VolumeX, Bomb, Hammer, AlertTriangle, Megaphone, Zap
+  Waves, Volume2, VolumeX, Bomb, Hammer, AlertTriangle, Megaphone, Zap, Users
 } from "lucide-react"
 
 import ForensicDashboard from "./forensic-dashboard" // New Component
 import SpatialBlueprintView from "./spatial-blueprint-view"
+import VoiceIsolationPanel from "./voice-isolation-panel"
 
 // --- FORENSIC TRACK COMPONENT ---
 function ForensicTrack({ url, label, subLabel, color, icon: Icon, masterPlaying, masterTime, stats }: any) {
@@ -147,6 +148,8 @@ export default function SonarView({
   const [rotation, setRotation] = useState({ x: 0.5, y: 0.5 })
   const [currentTime, setCurrentTime] = useState(0)
   const [isSeparating, setIsSeparating] = useState(false)
+  const [voiceIsolationData, setVoiceIsolationData] = useState<any>(null)
+  const [isIsolatingVoices, setIsIsolatingVoices] = useState(false)
   // Interaction State
   const [hoveredEvent, setHoveredEvent] = useState<any | null>(null);
   const mousePos = useRef({ x: 0, y: 0 });
@@ -261,6 +264,55 @@ export default function SonarView({
       setIsSeparating(false);
     }
   };
+
+  // VOICE ISOLATION LOGIC (lifted from panel to header)
+  const fileToBase64Isolation = (blob: Blob): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onloadend = () => {
+        const base64String = (reader.result as string).split(",")[1]
+        resolve(base64String)
+      }
+      reader.onerror = reject
+      reader.readAsDataURL(blob)
+    })
+  }
+
+  const handleIsolateVoices = async () => {
+    if (!audioData?.url) return
+    setIsIsolatingVoices(true)
+
+    try {
+      const responseBlob = await fetch(audioData.url)
+      const audioBlob = await responseBlob.blob()
+      const base64Data = await fileToBase64Isolation(audioBlob)
+      const safeFileName = (audioData.name || "audio.wav")
+        .replace(/[^a-z0-9.]/gi, "_")
+        .toLowerCase()
+
+      const response = await fetch("/api/classify-audio/isolate-voices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          audioData: base64Data,
+          filename: safeFileName,
+        }),
+      })
+
+      const result = await response.json()
+
+      if (result.status === "success" && result.voices) {
+        setVoiceIsolationData(result)
+      } else {
+        throw new Error(result.error || result.message || "Voice isolation failed")
+      }
+    } catch (error: any) {
+      console.error("Voice isolation error:", error)
+      alert(`Voice Isolation Error: ${error.message}`)
+    } finally {
+      setIsIsolatingVoices(false)
+    }
+  }
 
   const draw2DRadar = useCallback((ctx: CanvasRenderingContext2D, width: number, height: number) => {
     const cx = width / 2;
@@ -813,6 +865,16 @@ export default function SonarView({
               <><Scissors className="mr-3" /> DECONSTRUCT AUDIO</>
             )}
           </Button>
+          <Button onClick={handleIsolateVoices} disabled={isIsolatingVoices || !audioData} className="bg-pink-600 hover:bg-pink-500 font-bold h-20 px-10 rounded-xl transition-all shadow-[0_0_20px_rgba(236,72,153,0.3)] disabled:opacity-40">
+            {isIsolatingVoices ? (
+              <div className="flex flex-col items-center">
+                <Loader2 className="animate-spin mb-1" />
+                <span className="text-[10px] tracking-widest uppercase">Isolating_Voices...</span>
+              </div>
+            ) : (
+              <><Users className="mr-3" /> ISOLATE HUMAN VOICE</>
+            )}
+          </Button>
           <Button
             onClick={() => {
               if (audioRef.current) { audioRef.current.pause(); audioRef.current.currentTime = 0; }
@@ -936,6 +998,7 @@ export default function SonarView({
       <Tabs defaultValue="separation" className="w-full">
         <TabsList className="bg-slate-950 border border-slate-800 h-16 p-1 gap-2">
           <TabsTrigger value="separation" className="gap-3 px-10 uppercase font-black text-[11px] data-[state=active]:bg-indigo-600"><Layers className="w-4 h-4" /> Forensic Stems</TabsTrigger>
+          <TabsTrigger value="voice-isolation" className="gap-3 px-10 uppercase font-black text-[11px] data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-600 data-[state=active]:to-pink-600"><Users className="w-4 h-4" /> Voice Isolation</TabsTrigger>
           <TabsTrigger value="spectrogram" className="gap-3 px-10 uppercase font-black text-[11px] data-[state=active]:bg-blue-600"><Activity className="w-4 h-4" /> Spectral Analysis</TabsTrigger>
         </TabsList>
         <TabsContent value="separation" className="mt-8">
@@ -1015,6 +1078,16 @@ export default function SonarView({
               })()}
             </div>
           )}
+        </TabsContent>
+        <TabsContent value="voice-isolation" className="mt-8">
+          <VoiceIsolationPanel
+            audioData={audioData}
+            voiceIsolationData={voiceIsolationData}
+            setVoiceIsolationData={setVoiceIsolationData}
+            isIsolating={isIsolatingVoices}
+            isPlaying={isPlaying}
+            currentTime={currentTime}
+          />
         </TabsContent>
       </Tabs>
     </div>

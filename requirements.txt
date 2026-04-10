@@ -11,3 +11,6 @@ transformers
 torchvggish
 panns_inference
 soundfile
+pyannote.audio
+pydub
+python-dotenv
